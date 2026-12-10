@@ -1,0 +1,12 @@
+{
+  "name": { "zh": "番茄钟", "en": "Pomodoro" },
+  "description": { "zh": "专注 25 分钟，休息 5 分钟，记下每个事项用了几个番茄", "en": "Focus for 25 minutes, rest for 5, and count the pomodoros each task takes" },
+  "author": { "name": "NextTodo" },
+  "version": "1.0.0",
+  "api": "1.0",
+  "categories": ["focus"],
+  "icon": "icon.svg",
+  "screens": ["phone", "computer"],
+  "permissions": ["read", "notify"],
+  "pages": [{ "id": "timer", "title": { "zh": "番茄钟", "en": "Pomodoro" }, "icon": "icon.svg", "file": "index.html" }]
+}
