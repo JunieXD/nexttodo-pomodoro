@@ -1,0 +1,37 @@
+#now {
+  min-height: 52px;
+  padding: 6px 8px 6px var(--nt-space);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: var(--nt-radius);
+  background: var(--nt-group);
+}
+
+#now[hidden] {
+  display: none;
+}
+
+#mode {
+  flex: none;
+  font-size: 13px;
+  color: var(--nt-text-variant);
+}
+
+#clock {
+  flex: none;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+#task {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#task[data-opens] {
+  cursor: pointer;
+}

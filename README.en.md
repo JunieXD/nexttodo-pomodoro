@@ -2,9 +2,11 @@
 
 [简体中文](README.md)
 
-Focus for 25 minutes, then rest for 5.
+Focus for 25 minutes, then rest for 5, with a 15-minute break every 4 pomodoros. Change the lengths and how often the long break comes in the plugin's settings.
 
-- Pick a task to focus on: each pomodoro finished adds a 🍅 to its row.
+- Pick a task to focus on, or choose "Focus on this" in a task's menu: each pomodoro finished adds a 🍅 to its row.
+- While the timer runs, a line at the top of Next counts down, with pause and resume; it takes no room otherwise.
+- Skip a break to get back to focus, then tap Start for the next pomodoro.
 - You're notified when the time is up, even with the page closed, on devices that can notify.
 - The timer goes with your account: start it on your phone and see it on your computer, and pause or resume it on either.
 
