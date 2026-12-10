@@ -5,8 +5,12 @@ const MINUTES = { focus: 25, rest: 5 };
 type Mode = keyof typeof MINUTES;
 
 /** The timer, kept in the plugin's data: it runs on, and shows the same on every device. Running, it
- * ends at `endsAt`; paused, `left` milliseconds are left. */
-type Timer = { mode: Mode; task: TaskId | null; left: number; endsAt: number | null };
+ * ends at `endsAt`; paused, `left` milliseconds are left. Its `id` is made with it, for a focus that ends to
+ * be kept once, as `done:<id>`, however many devices and pages see it end. */
+type Timer = { id: string; mode: Mode; task: TaskId | null; left: number; endsAt: number | null };
+
+/** A focus that ran its time, on `task`, ended `at`, in milliseconds. */
+type Done = { task: TaskId | null; at: number };
 
 const TEXT = {
   zh: {
@@ -52,21 +56,26 @@ const resetButton = $("#reset");
 const taskArea = $("#task");
 const todayLine = $("#today");
 
-const fresh = (mode: Mode, task: TaskId | null): Timer => ({ mode, task, left: MINUTES[mode] * 60_000, endsAt: null });
+const fresh = (mode: Mode, task: TaskId | null): Timer => ({
+  id: crypto.randomUUID().slice(0, 8),
+  mode,
+  task,
+  left: MINUTES[mode] * 60_000,
+  endsAt: null,
+});
 let timer = fresh("focus", null);
+/** The focuses done, by their key; each written once and never changed, so read once. */
+let done = new Map<string, Done>();
 
 function timerOf(value: Json | undefined): Timer {
-  const ok = value && typeof value === "object" && !Array.isArray(value) && (value.mode === "focus" || value.mode === "rest");
+  const ok = value && typeof value === "object" && !Array.isArray(value) && typeof value.id === "string" && (value.mode === "focus" || value.mode === "rest");
   return ok ? (value as Timer) : fresh("focus", null);
 }
 
-const counts = (value: Json | undefined): Record<string, number> =>
-  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, number>) : {};
-
-/** Today on this device, `YYYY-MM-DD`. */
-function today() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+/** The day of `time` on this device, `YYYY-MM-DD`. */
+function dayOf(time: number) {
+  const d = new Date(time);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 const left = () => (timer.endsAt === null ? timer.left : Math.max(0, timer.endsAt - Date.now()));
@@ -94,40 +103,52 @@ async function stop(next: Timer) {
 
 let finishing = false;
 
-/** Ends the time that ran out; a focus is one more pomodoro, counted once though every open device sees
- * it end: by the one that puts the next timer in first. */
+/** Ends the time that ran out, unless another device has gone on since; a focus is kept as done under its
+ * timer's id: written again by another device or page, or after a page closed halfway, it is the same key
+ * with the same value. */
 async function finish() {
   if (finishing) return;
   finishing = true;
   try {
-    const ended = timer;
-    const now = timerOf(await nt.storage.get("timer"));
-    if (now.endsAt !== ended.endsAt) {
-      timer = now;
+    const ended = timerOf(await nt.storage.get("timer"));
+    // Gone on, paused or put off elsewhere since: as it is there.
+    if (ended.id !== timer.id || ended.endsAt === null || ended.endsAt > Date.now()) {
+      timer = ended;
       return await draw();
     }
-    await save(fresh(ended.mode === "focus" ? "rest" : "focus", ended.task));
     if (ended.mode === "focus") {
-      await count(ended.task);
-      await draw();
+      const key = `done:${ended.id}`;
+      const record: Done = { task: ended.task, at: ended.endsAt };
+      await nt.storage.set(key, record);
+      done.set(key, record);
+      await showCounts();
     }
+    await save(fresh(ended.mode === "focus" ? "rest" : "focus", ended.task));
     await nt.ui.toast(ended.mode === "focus" ? say().focusEnd : say().restEnd);
   } finally {
     finishing = false;
   }
 }
 
-/** One more pomodoro today, and on `task`, whose badge shows how many it has had. */
-async function count(task: TaskId | null) {
-  const days = counts(await nt.storage.get("days"));
-  days[today()] = (days[today()] ?? 0) + 1;
-  await nt.storage.set("days", days);
+/** Puts on each task how many focuses it has had where its badge says another number: as one ends, and as
+ * the page opens, for those kept on another device meanwhile; not on `data`, which is only for drawing. */
+async function showCounts() {
   const { tasks } = await nt.data();
-  if (!task || !tasks.some((t) => t.id === task)) return;
-  const done = counts(await nt.storage.get("tasks"));
-  done[task] = (done[task] ?? 0) + 1;
-  await nt.storage.set("tasks", done);
-  await nt.badges.set(task, { text: `🍅 ${done[task]}`, color: "neutral" });
+  const shown = new Map((await nt.badges.list()).map(({ task, badge }) => [task, badge.text]));
+  const counts = new Map<TaskId, number>();
+  for (const { task } of done.values()) if (task) counts.set(task, (counts.get(task) ?? 0) + 1);
+  for (const [task, n] of counts) {
+    const text = `🍅 ${n}`;
+    if (shown.get(task) !== text && tasks.some((t) => t.id === task)) await nt.badges.set(task, { text, color: "neutral" });
+  }
+}
+
+/** Draws again at midnight: today's count starts over with no data changing. */
+let midnight = 0;
+function drawAtMidnight() {
+  const now = new Date();
+  clearTimeout(midnight);
+  midnight = setTimeout(() => void draw(), new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime());
 }
 
 function drawClock() {
@@ -162,7 +183,9 @@ async function draw() {
     row.addEventListener("click", () => void pick());
     taskArea.replaceChildren(row);
   }
-  todayLine.textContent = t.today(counts(await nt.storage.get("days"))[today()] ?? 0);
+  const today = dayOf(Date.now());
+  todayLine.textContent = t.today([...done.values()].filter((d) => dayOf(d.at) === today).length);
+  drawAtMidnight();
 }
 
 async function pick() {
@@ -181,6 +204,9 @@ mode.addEventListener("change", async () => {
 /** Takes up what another device did, or what ended while no page was open. */
 async function load() {
   if (finishing) return;
+  const keys = (await nt.storage.keys()).filter((k) => k.startsWith("done:"));
+  const read = await Promise.all(keys.map(async (k) => [k, done.get(k) ?? ((await nt.storage.get(k)) as Done | undefined)] as const));
+  done = new Map(read.filter((entry): entry is [string, Done] => entry[1] !== undefined));
   timer = timerOf(await nt.storage.get("timer"));
   if (timer.endsAt !== null && left() === 0) await finish();
   else await draw();
@@ -193,4 +219,4 @@ setInterval(() => {
 }, 1000);
 nt.on("data", () => void load());
 nt.on("context", () => void draw());
-void load();
+void load().then(showCounts);
