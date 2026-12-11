@@ -3,7 +3,9 @@ import "./settings.css";
 import { LIMITS, type Mode, type Settings, say, settingsOf } from "./timer";
 
 let settings = settingsOf(undefined);
-const inputs = new Map<keyof Settings, HTMLInputElement>();
+const steppers = new Map<keyof Settings, HTMLElement & { value: number }>();
+/** How much a step is: five minutes for a focus or a long break. */
+const STEPS: Record<keyof Settings, number> = { focus: 5, short: 1, long: 5, every: 1 };
 
 function row(key: keyof Settings, label: string, unit: string, sub?: string) {
   const { min, max } = LIMITS[key];
@@ -17,21 +19,14 @@ function row(key: keyof Settings, label: string, unit: string, sub?: string) {
   }
   const end = document.createElement("label");
   end.slot = "end";
-  const input = Object.assign(document.createElement("input"), { type: "number", min: String(min), max: String(max), step: "1", value: String(settings[key]) });
-  inputs.set(key, input);
-  input.inputMode = "numeric";
-  input.setAttribute("aria-label", label);
-  // Left without a change, as kept now: another device may have set it meanwhile.
-  input.addEventListener("blur", () => (input.value = String(settings[key])));
-  input.addEventListener("change", async () => {
-    const n = Math.round(Number(input.value));
-    const value = input.value && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : settings[key];
-    input.value = String(value);
-    if (value === settings[key]) return;
-    settings = { ...settings, [key]: value };
+  const stepper = document.createElement("nt-stepper") as HTMLElement & { value: number };
+  for (const [name, value] of Object.entries({ min, max, step: STEPS[key], value: settings[key], "aria-label": label })) stepper.setAttribute(name, String(value));
+  steppers.set(key, stepper);
+  stepper.addEventListener("change", async () => {
+    settings = { ...settings, [key]: stepper.value };
     await nt.storage.set("settings", settings);
   });
-  end.append(input, unit);
+  end.append(stepper, unit);
   r.append(end);
   return r;
 }
@@ -44,10 +39,10 @@ function draw() {
   document.querySelector("#every")!.replaceChildren(row("every", t.every, t.pomodoros, t.everySub));
 }
 
-/** The values as kept, but the one being typed, which would be taken away. */
+/** The values as kept; one being typed keeps what is typed till it is left (<nt-stepper>). */
 async function load() {
   settings = settingsOf(await nt.storage.get("settings"));
-  for (const [key, input] of inputs) if (input !== document.activeElement) input.value = String(settings[key]);
+  for (const [key, stepper] of steppers) stepper.value = settings[key];
 }
 
 nt.on("data", () => void load());

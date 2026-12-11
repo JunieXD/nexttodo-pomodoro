@@ -21,8 +21,3 @@ label {
   gap: 8px;
   color: var(--nt-text-variant);
 }
-
-input {
-  width: 72px;
-  text-align: right;
-}
