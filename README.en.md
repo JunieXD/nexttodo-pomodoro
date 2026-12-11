@@ -8,6 +8,6 @@ Focus for 25 minutes, then rest for 5, with a 15-minute break every 4 pomodoros.
 - While the timer runs, a line at the top of Next counts down, with pause and resume; it takes no room otherwise.
 - Skip a break to get back to focus, then tap Start for the next pomodoro.
 - You're notified when the time is up, even with the page closed, on devices that can notify.
-- The timer goes with your account: start it on your phone and see it on your computer, and pause or resume it on either.
+- The timer syncs to all your devices: start it on your phone and see it on your computer, and pause or resume it on either.
 
 An example of a [NextTodo](https://github.com/JunieXD/NextTodo) plugin, made from the [plugin template](https://github.com/JunieXD/nexttodo-plugin-template).
