@@ -1,6 +1,6 @@
 {
   "name": { "zh": "番茄钟", "en": "Pomodoro" },
-  "description": { "zh": "专注一段时间再休息，每几个番茄长休息一次，记下每个事项用了几个番茄", "en": "Focus, then take a break, with a long one every few pomodoros, and count the pomodoros each task takes" },
+  "description": { "zh": "按番茄工作法交替专注和休息，记录每个事项所用的番茄数", "en": "Alternate focus and breaks with the Pomodoro Technique, and count the pomodoros each task takes" },
   "author": { "name": "NextTodo" },
   "version": "1.0.0",
   "api": "1.0",
