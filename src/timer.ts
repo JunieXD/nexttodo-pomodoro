@@ -60,7 +60,7 @@ const TEXT = {
     everySub: "每完成几个番茄长休息一次",
     counted: (n: string) => `今天已计时 ${n}`,
     countedSub: (segments: number) => `${segments} 段`,
-    sessionEnd: (n: string) => `这次学了 ${n}`,
+    sessionEnd: (n: string) => `本次计时 ${n}`,
     span: (ms: number) => {
       const total = Math.max(0, Math.round(ms / 1000));
       const h = Math.floor(total / 3600);
@@ -95,7 +95,7 @@ const TEXT = {
     everySub: "How many pomodoros before a long break",
     counted: (n: string) => `${n} timed today`,
     countedSub: (segments: number) => (segments === 1 ? "1 session" : `${segments} sessions`),
-    sessionEnd: (n: string) => `${n} studied`,
+    sessionEnd: (n: string) => `Timed ${n}`,
     span: (ms: number) => {
       const total = Math.max(0, Math.round(ms / 1000));
       const h = Math.floor(total / 3600);
@@ -137,7 +137,7 @@ function timerOf(value: Json | undefined): Timer {
 
 export const state = {
   settings: settingsOf(undefined),
-  timer: fresh("focus", null) as Timer,
+  timer: fresh("focus", null),
   /** The focuses done, by their key; each written once and never changed, so read once. */
   done: new Map<string, Done>(),
   /** The stopwatch sessions, by their key, kept the same way. */
@@ -153,7 +153,7 @@ function dayOf(time: number) {
 export const length = (mode: FocusMode) => state.settings[mode] * 60_000;
 export const running = () => (state.timer.mode === "watch" ? state.timer.from !== null : state.timer.endsAt !== null);
 /** Started and not over: running or paused. */
-export const going = () => (state.timer.mode === "watch" ? running() || (state.timer as Stopwatch).spent > 0 : running() || (state.timer as Countdown).left !== null);
+export const going = () => running() || (state.timer.mode === "watch" ? state.timer.spent > 0 : state.timer.left !== null);
 
 /** Milliseconds the stopwatch has run: what is kept, and what has passed since it was started. */
 export function elapsed(): number {
@@ -162,10 +162,7 @@ export function elapsed(): number {
   return timer.spent + (timer.from !== null ? Math.max(0, Date.now() - timer.from) : 0);
 }
 
-export const left = () => {
-  const { endsAt, left, mode } = state.timer as Countdown;
-  return endsAt !== null ? Math.max(0, endsAt - Date.now()) : (left ?? length(mode));
-};
+export const left = ({ endsAt, left, mode }: Countdown) => (endsAt !== null ? Math.max(0, endsAt - Date.now()) : (left ?? length(mode)));
 
 /** The clock: what is left of a focus, or how long the stopwatch has run. */
 export function clock() {
@@ -178,7 +175,7 @@ export function clock() {
     const ss = String(s).padStart(2, "0");
     return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
   }
-  const seconds = Math.ceil(left() / 1000);
+  const seconds = Math.ceil(left(state.timer) / 1000);
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
@@ -209,8 +206,9 @@ let reminded: string | undefined;
  * here; and once as a frame opens. The stopwatch never ends by itself, so it has none. */
 async function remind() {
   if (!nt.context.can.notify) return;
-  const { mode } = state.timer;
-  const endsAt = mode === "watch" ? null : (state.timer as Countdown).endsAt;
+  const timer = state.timer;
+  const { mode } = timer;
+  const endsAt = timer.mode === "watch" ? null : timer.endsAt;
   const t = say();
   const [title, body] = mode === "focus" ? [t.focusEnd, t.restBody(state.settings[restAfter(doneOn(endsAt ?? Date.now()) + 1)])] : [t.restEnd, t.restEndBody];
   // Its time and what it says, which a break's length set meanwhile changes.
@@ -228,8 +226,14 @@ async function save(next: Timer) {
   await draw();
 }
 
-export const start = () => save(state.timer.mode === "watch" ? ({ ...state.timer, from: Date.now() } as Stopwatch) : { ...(state.timer as Countdown), endsAt: Date.now() + left() });
-export const pause = () => save(state.timer.mode === "watch" ? ({ ...state.timer, spent: elapsed(), from: null } as Stopwatch) : { ...(state.timer as Countdown), left: left(), endsAt: null });
+export function start() {
+  const timer = state.timer;
+  return save(timer.mode === "watch" ? { ...timer, from: Date.now() } : { ...timer, endsAt: Date.now() + left(timer) });
+}
+export function pause() {
+  const timer = state.timer;
+  return save(timer.mode === "watch" ? { ...timer, spent: elapsed(), from: null } : { ...timer, left: left(timer), endsAt: null });
+}
 
 /** Keeps the stopwatch session, if it ran long enough to be one; a shorter one is only cleared. */
 async function keepWatch() {
@@ -272,7 +276,7 @@ export async function startOn(task: TaskId) {
   const same = state.timer.mode === "focus" && state.timer.task === task;
   if (same && running()) return;
   if (!same) {
-    if (going() && !(await nt.ui.confirm(say().stop))) return;
+    if (going() && !(await nt.ui.confirm(state.timer.mode === "watch" ? say().stopWatch : say().stop))) return;
     await keepWatch();
     await save(fresh("focus", task));
   }
@@ -344,16 +348,15 @@ async function load() {
   changed = finishing;
   if (finishing) return;
   state.settings = settingsOf(await nt.storage.get("settings"));
-  const keys = (await nt.storage.keys()).filter((k) => k.startsWith("done:"));
-  const read = await Promise.all(keys.map(async (k) => [k, state.done.get(k) ?? ((await nt.storage.get(k)) as Done | undefined)] as const));
-  state.done = new Map(read.filter((entry): entry is [string, Done] => entry[1] !== undefined));
-  const sessionKeys = (await nt.storage.keys()).filter((k) => k.startsWith("watch:"));
-  const readSessions = await Promise.all(
-    sessionKeys.map(async (k) => [k, state.sessions.get(k) ?? ((await nt.storage.get(k)) as Session | undefined)] as const),
-  );
-  state.sessions = new Map(readSessions.filter((entry): entry is [string, Session] => entry[1] !== undefined));
+  const keys = await nt.storage.keys();
+  const kept = async <T>(prefix: string, known: Map<string, T>) => {
+    const read = await Promise.all(keys.filter((k) => k.startsWith(prefix)).map(async (k) => [k, known.get(k) ?? ((await nt.storage.get(k)) as T | undefined)] as const));
+    return new Map(read.filter((entry): entry is [string, T] => entry[1] !== undefined));
+  };
+  state.done = await kept("done:", state.done);
+  state.sessions = await kept("watch:", state.sessions);
   state.timer = timerOf(await nt.storage.get("timer"));
-  if (state.timer.mode !== "watch" && running() && left() === 0) return finish();
+  if (state.timer.mode !== "watch" && running() && left(state.timer) === 0) return finish();
   await remind();
   await draw();
 }
@@ -375,7 +378,7 @@ export function run(redraw: () => unknown, tick: () => void) {
   };
   setInterval(() => {
     if (!running()) return;
-    if (state.timer.mode !== "watch" && left() === 0) void finish();
+    if (state.timer.mode !== "watch" && left(state.timer) === 0) void finish();
     else tick();
   }, 1000);
   nt.on("data", () => void load());

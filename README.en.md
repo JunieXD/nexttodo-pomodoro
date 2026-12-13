@@ -9,6 +9,6 @@ Focus for 25 minutes, then rest for 5, with a 15-minute break every 4 pomodoros.
 - Skip a break to get back to focus, then tap Start for the next pomodoro.
 - You're notified when the time is up, even with the page closed, on devices that can notify.
 - The timer syncs to all your devices: start it on your phone and see it on your computer, and pause or resume it on either.
-- Stopwatch: for a long stretch of study whose length you don't know yet, switch to "Stopwatch" and tap once to start counting up; when you're done, tap "Stop and keep" and the time goes into today's total. Pause and resume it, and it keeps running with the page closed. Sessions under a minute aren't kept.
+- Stopwatch: for study of a length you can't tell in advance, such as an online course or a long read. It counts up, with pause and resume, and keeps running with the page closed; "Stop and keep" adds the time to today's total. Sessions under a minute aren't kept.
 
 An example of a [NextTodo](https://github.com/JunieXD/NextTodo) plugin, made from the [plugin template](https://github.com/JunieXD/nexttodo-plugin-template).
