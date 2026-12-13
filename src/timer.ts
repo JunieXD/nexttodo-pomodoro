@@ -47,7 +47,7 @@ const TEXT = {
     pick: "选择要专注的事项",
     change: "更换事项",
     stop: "放弃正在进行的计时？",
-    stopWatch: "结束这次正计时并切换？时间会记进今天",
+    stopWatch: "结束这次正计时并切换？满 1 分钟的计入今天",
     focusEnd: "专注结束",
     restBody: (n: number) => `请休息 ${n} 分钟`,
     restEnd: "休息结束",
@@ -82,7 +82,7 @@ const TEXT = {
     pick: "Pick a task to focus on",
     change: "Change task",
     stop: "Stop the running timer?",
-    stopWatch: "End this stopwatch and switch? The time goes into today",
+    stopWatch: "End this stopwatch and switch? A minute or more goes into today",
     focusEnd: "Focus done",
     restBody: (n: number) => (n === 1 ? "Take a 1-minute break" : `Take a ${n}-minute break`),
     restEnd: "Break over",
@@ -113,6 +113,9 @@ export function fresh(mode: Mode, task: TaskId | null): Timer {
 
 const isRecord = (v: Json | undefined): v is { [key: string]: Json } => typeof v === "object" && v !== null && !Array.isArray(v);
 const taskOf = (v: Json | undefined): TaskId | null => (typeof v === "string" ? (v as TaskId) : null);
+const doneOf = (v: Json | undefined): Done | undefined => (isRecord(v) && typeof v.at === "number" ? { task: taskOf(v.task), at: v.at } : undefined);
+const sessionOf = (v: Json | undefined): Session | undefined =>
+  isRecord(v) && typeof v.at === "number" && typeof v.ms === "number" ? { task: taskOf(v.task), at: v.at, ms: v.ms } : undefined;
 
 export function settingsOf(value: Json | undefined): Settings {
   const given = isRecord(value) ? value : {};
@@ -226,8 +229,10 @@ async function save(next: Timer) {
   await draw();
 }
 
+/** Goes on with the timer paused; one not started yet starts under a new id, its session's own however many
+ * devices start it offline. */
 export function start() {
-  const timer = state.timer;
+  const timer = going() ? state.timer : fresh(state.timer.mode, state.timer.task);
   return save(timer.mode === "watch" ? { ...timer, from: Date.now() } : { ...timer, endsAt: Date.now() + left(timer) });
 }
 export function pause() {
@@ -235,37 +240,40 @@ export function pause() {
   return save(timer.mode === "watch" ? { ...timer, spent: elapsed(), from: null } : { ...timer, left: left(timer), endsAt: null });
 }
 
-/** Keeps the stopwatch session, if it ran long enough to be one; a shorter one is only cleared. */
-async function keepWatch() {
+/** Puts `next` in place of the timer, keeping the stopwatch's session first if it ran long enough to be one.
+ * Kept, a session is over: one kept already, on another device or before this page was closed halfway, is
+ * neither kept again nor shown going on (`load`). */
+async function replace(next: Timer) {
   const timer = state.timer;
-  if (timer.mode !== "watch") return;
   const ms = elapsed();
-  if (ms >= 60_000) {
-    const key = `watch:${timer.id}`;
+  const key = `watch:${timer.id}`;
+  const keep = timer.mode === "watch" && ms >= 60_000 && !state.sessions.has(key);
+  if (keep) {
     const record: Session = { task: timer.task, at: Date.now(), ms };
     await nt.storage.set(key, record);
     state.sessions.set(key, record);
-    await nt.ui.toast(say().sessionEnd(say().span(ms)));
   }
+  await save(next);
+  if (keep) await nt.ui.toast(say().sessionEnd(say().span(ms)));
+}
+
+/** Whether the timer going may be given up: the user agrees, and it is still the one asked about, not one
+ * another device started meanwhile. */
+async function agreed() {
+  if (!going()) return true;
+  const { id, mode } = state.timer;
+  const t = say();
+  return (await nt.ui.confirm(mode === "watch" ? t.stopWatch : t.stop)) && state.timer.id === id;
 }
 
 /** Ends the stopwatch, keeping the session it was; a focus from the start; a break given up, for the next
  * focus. */
-export async function reset() {
-  if (state.timer.mode === "watch") {
-    const task = state.timer.task;
-    await keepWatch();
-    return save(fresh("watch", task));
-  }
-  return save(fresh("focus", state.timer.task));
-}
+export const reset = () => replace(fresh(state.timer.mode === "watch" ? "watch" : "focus", state.timer.task));
 
 /** Another mode, from the start, once the user agrees to give up the timer going. */
 export async function switchTo(mode: Mode) {
-  const t = say();
-  if (going() && !(await nt.ui.confirm(state.timer.mode === "watch" ? t.stopWatch : t.stop))) return void draw();
-  await keepWatch();
-  await save(fresh(mode, state.timer.task));
+  if (!(await agreed())) return void draw();
+  await replace(fresh(mode, state.timer.task));
 }
 
 export const focusOn = (task: TaskId) => save({ ...state.timer, task });
@@ -276,9 +284,8 @@ export async function startOn(task: TaskId) {
   const same = state.timer.mode === "focus" && state.timer.task === task;
   if (same && running()) return;
   if (!same) {
-    if (going() && !(await nt.ui.confirm(state.timer.mode === "watch" ? say().stopWatch : say().stop))) return;
-    await keepWatch();
-    await save(fresh("focus", task));
+    if (!(await agreed())) return;
+    await replace(fresh("focus", task));
   }
   await start();
 }
@@ -349,13 +356,14 @@ async function load() {
   if (finishing) return;
   state.settings = settingsOf(await nt.storage.get("settings"));
   const keys = await nt.storage.keys();
-  const kept = async <T>(prefix: string, known: Map<string, T>) => {
-    const read = await Promise.all(keys.filter((k) => k.startsWith(prefix)).map(async (k) => [k, known.get(k) ?? ((await nt.storage.get(k)) as T | undefined)] as const));
+  const kept = async <T>(prefix: string, known: Map<string, T>, of: (v: Json | undefined) => T | undefined) => {
+    const read = await Promise.all(keys.filter((k) => k.startsWith(prefix)).map(async (k) => [k, known.get(k) ?? of(await nt.storage.get(k))] as const));
     return new Map(read.filter((entry): entry is [string, T] => entry[1] !== undefined));
   };
-  state.done = await kept("done:", state.done);
-  state.sessions = await kept("watch:", state.sessions);
-  state.timer = timerOf(await nt.storage.get("timer"));
+  state.done = await kept("done:", state.done, doneOf);
+  state.sessions = await kept("watch:", state.sessions, sessionOf);
+  const timer = timerOf(await nt.storage.get("timer"));
+  state.timer = timer.mode === "watch" && state.sessions.has(`watch:${timer.id}`) ? fresh("watch", timer.task) : timer;
   if (state.timer.mode !== "watch" && running() && left(state.timer) === 0) return finish();
   await remind();
   await draw();
