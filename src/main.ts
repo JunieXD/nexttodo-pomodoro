@@ -1,6 +1,6 @@
 // The timer's page, and the dialog of a task's "focus on this", which starts a focus on it.
 import "./style.css";
-import { clock, doneToday, focusOn, going, type Mode, pause, reset, run, running, say, showCounts, start, startOn, state, switchTo } from "./timer";
+import { clock, doneToday, focusOn, going, type Mode, pause, reset, run, running, say, sessionsToday, showCounts, start, startOn, state, switchTo, watchedToday } from "./timer";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const mode = $<HTMLElement & { value: string }>("#mode");
@@ -19,8 +19,9 @@ async function draw() {
   for (const option of mode.querySelectorAll("option")) option.textContent = t[option.value as Mode];
   tick();
   startButton.textContent = running() ? t.pause : going() ? t.resume : t.start;
-  resetButton.textContent = timer.mode === "focus" ? t.reset : t.skip;
-  resetButton.toggleAttribute("disabled", timer.mode === "focus" && !going());
+  const watch = timer.mode === "watch";
+  resetButton.textContent = watch ? t.end : timer.mode === "focus" ? t.reset : t.skip;
+  resetButton.toggleAttribute("disabled", (watch || timer.mode === "focus") && !going());
 
   const { tasks } = await nt.data();
   if (timer.task && tasks.some((task) => task.id === timer.task)) {
@@ -39,7 +40,7 @@ async function draw() {
     row.addEventListener("click", () => void pick());
     taskArea.replaceChildren(row);
   }
-  todayLine.textContent = t.today(doneToday());
+  todayLine.textContent = watch ? `${t.counted(t.span(watchedToday()))} · ${t.countedSub(sessionsToday().length)}` : t.today(doneToday());
 }
 
 async function pick() {

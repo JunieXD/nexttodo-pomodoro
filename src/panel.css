@@ -2,8 +2,9 @@
   min-height: 52px;
   padding: 6px 8px 6px var(--nt-space);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
   border-radius: var(--nt-radius);
   background: var(--nt-group);
 }
@@ -25,8 +26,8 @@
 }
 
 #task {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 3em;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -34,4 +35,16 @@
 
 #task[data-opens] {
   cursor: pointer;
+}
+
+/* Where the row is too narrow for them, on the stopwatch's two, they go to a line of their own. */
+#actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#end[hidden] {
+  display: none;
 }
