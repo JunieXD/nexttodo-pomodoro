@@ -1,6 +1,6 @@
 // The lengths of a focus and its breaks, and how often the break is a long one.
 import "./settings.css";
-import { LIMITS, type Mode, type Settings, say, settingsOf } from "./timer";
+import { type FocusMode, LIMITS, type Settings, say, settingsOf } from "./timer";
 
 let settings = settingsOf(undefined);
 const steppers = new Map<keyof Settings, HTMLElement & { value: number }>();
@@ -34,7 +34,7 @@ function row(key: keyof Settings, label: string, unit: string, sub?: string) {
 function draw() {
   const t = say();
   document.querySelector("#lengths")!.textContent = t.lengths;
-  const modes: Mode[] = ["focus", "short", "long"];
+  const modes: FocusMode[] = ["focus", "short", "long"];
   document.querySelector("#minutes")!.replaceChildren(...modes.map((m) => row(m, t[m], t.minutes)));
   document.querySelector("#every")!.replaceChildren(row("every", t.every, t.pomodoros, t.everySub));
 }

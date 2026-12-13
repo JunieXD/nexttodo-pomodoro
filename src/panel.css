@@ -35,3 +35,7 @@
 #task[data-opens] {
   cursor: pointer;
 }
+
+#end[hidden] {
+  display: none;
+}
