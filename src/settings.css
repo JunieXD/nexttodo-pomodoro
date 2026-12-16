@@ -11,7 +11,8 @@ h2 {
   color: var(--nt-text-variant);
 }
 
-.group + .group {
+.group + .group,
+.group + h2 {
   margin-top: calc(var(--nt-space) * 1.5);
 }
 

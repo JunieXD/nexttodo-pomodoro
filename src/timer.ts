@@ -6,10 +6,11 @@ export type FocusMode = "focus" | "short" | "long";
 export type Mode = FocusMode | "watch";
 const FOCUS_MODES: FocusMode[] = ["focus", "short", "long"];
 
-/** Minutes of each mode, and after how many focuses in a day the break is a long one: the user's, from the
- * settings page. */
-export type Settings = Record<FocusMode, number> & { every: number };
-export const LIMITS: Record<keyof Settings, { min: number; max: number; default: number }> = {
+/** Minutes of each mode, and after how many focuses in a day the break is a long one. */
+export type Lengths = Record<FocusMode, number> & { every: number };
+/** The user's, from the settings page: the lengths, and whether NextTodo's window comes to the front as one ends. */
+export type Settings = Lengths & { window: boolean };
+export const LIMITS: Record<keyof Lengths, { min: number; max: number; default: number }> = {
   focus: { min: 1, max: 180, default: 25 },
   short: { min: 1, max: 60, default: 5 },
   long: { min: 1, max: 60, default: 15 },
@@ -58,6 +59,9 @@ const TEXT = {
     lengths: "时长",
     every: "长休息间隔",
     everySub: "每完成几个番茄长休息一次",
+    ends: "到点时",
+    window: "打开窗口",
+    windowSub: "专注和休息结束时，把 NextTodo 的窗口放到最前面",
     counted: (n: string) => `今天已计时 ${n}`,
     countedSub: (segments: number) => `${segments} 段`,
     sessionEnd: (n: string) => `本次计时 ${n}`,
@@ -93,6 +97,9 @@ const TEXT = {
     lengths: "Lengths",
     every: "Long break every",
     everySub: "How many pomodoros before a long break",
+    ends: "When time's up",
+    window: "Open the window",
+    windowSub: "Bring NextTodo's window to the front as a focus or a break ends",
     counted: (n: string) => `${n} timed today`,
     countedSub: (segments: number) => (segments === 1 ? "1 session" : `${segments} sessions`),
     sessionEnd: (n: string) => `Timed ${n}`,
@@ -119,12 +126,12 @@ const sessionOf = (v: Json | undefined): Session | undefined =>
 
 export function settingsOf(value: Json | undefined): Settings {
   const given = isRecord(value) ? value : {};
-  const one = (key: keyof Settings) => {
+  const one = (key: keyof Lengths) => {
     const { min, max, default: none } = LIMITS[key];
     const v = given[key];
     return typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : none;
   };
-  return { focus: one("focus"), short: one("short"), long: one("long"), every: one("every") };
+  return { focus: one("focus"), short: one("short"), long: one("long"), every: one("every"), window: given.window === true };
 }
 
 function timerOf(value: Json | undefined): Timer {
@@ -201,12 +208,13 @@ const restAfter = (n: number): FocusMode => (n % state.settings.every === 0 ? "l
 
 let draw: () => unknown = () => {};
 
-/** What this device's notification was last set by: none yet in this frame. */
+/** What this frame last asked for, where NextTodo before 1.2 can't list what waits. */
 let reminded: string | undefined;
 
 /** This device's notification at the end of the timer as it is now: one while it runs, none otherwise. Set
  * again whenever the timer changes, here or on another device, for a pause there to take back the one
- * here; and once as a frame opens. The stopwatch never ends by itself, so it has none. */
+ * here; once as a frame opens; and by the background once a minute, which hears of no change. The
+ * stopwatch never ends by itself, so it has none. */
 async function remind() {
   if (!nt.context.can.notify) return;
   const timer = state.timer;
@@ -214,12 +222,27 @@ async function remind() {
   const endsAt = timer.mode === "watch" ? null : timer.endsAt;
   const t = say();
   const [title, body] = mode === "focus" ? [t.focusEnd, t.restBody(state.settings[restAfter(doneOn(endsAt ?? Date.now()) + 1)])] : [t.restEnd, t.restEndBody];
-  // Its time and what it says, which a break's length set meanwhile changes.
-  const by = endsAt === null ? "" : `${endsAt} ${title} ${body}`;
-  if (by === reminded) return;
-  reminded = by;
-  if (endsAt === null) return nt.notify.cancel("end");
-  await nt.notify.schedule({ id: "end", at: endsAt, title, body });
+  // As it waits, asked for by the other frames here and the background too: written only where it differs, as writing
+  // is limited. Not known (null) on NextTodo before 1.2, which can't list it.
+  const waiting = "list" in nt.notify ? ((await nt.notify.list()).find((n) => n.id === "end") ?? false) : null;
+  if (waiting === null) {
+    // Which has no reminder card nor window: once for each change, from the pages alone, which take up an end come
+    // before they ask.
+    const by = endsAt === null ? "" : `${endsAt} ${title} ${body}`;
+    if (by === reminded) return;
+    reminded = by;
+    return endsAt === null ? nt.notify.cancel("end") : nt.notify.schedule({ id: "end", at: endsAt, title, body });
+  }
+  // Come by the time the list came, or run out unseen (a page takes it up as it opens), it isn't asked for again nor
+  // taken back, on the reminder card say; one waiting for another time is another timer's, as before a pause.
+  if (endsAt === null || endsAt <= Date.now()) {
+    if (waiting && waiting.at !== endsAt) await nt.notify.cancel("end");
+    return;
+  }
+  // Where the user turned it on and the device can, the window comes to the front too.
+  const front = state.settings.window && nt.context.can.notifyWindow;
+  if (waiting && waiting.at === endsAt && waiting.title === title && waiting.body === body && (waiting.window ?? false) === front) return;
+  await nt.notify.schedule({ id: "end", at: endsAt, title, body, ...(front && { window: true }) });
 }
 
 async function save(next: Timer) {
@@ -350,23 +373,43 @@ export async function showCounts() {
   if (changed.length) await nt.badges.set(Object.fromEntries(changed.map(([task, n]) => [task, badge(n)])));
 }
 
+/** What is kept under those of `keys` starting with `prefix`, as `of` reads it: what is `known` already as it was. */
+async function kept<T>(keys: string[], prefix: string, known: Map<string, T>, of: (v: Json | undefined) => T | undefined) {
+  const entries = await Promise.all(keys.filter((k) => k.startsWith(prefix)).map(async (k) => [k, known.get(k) ?? of(await nt.storage.get(k))] as const));
+  return new Map(entries.filter((entry): entry is [string, T] => entry[1] !== undefined));
+}
+
+/** Reads what is kept: the settings, what was done and the timer, as on every device. */
+async function read() {
+  state.settings = settingsOf(await nt.storage.get("settings"));
+  const keys = await nt.storage.keys();
+  state.done = await kept(keys, "done:", state.done, doneOf);
+  state.sessions = await kept(keys, "watch:", state.sessions, sessionOf);
+  const timer = timerOf(await nt.storage.get("timer"));
+  state.timer = timer.mode === "watch" && state.sessions.has(`watch:${timer.id}`) ? fresh("watch", timer.task) : timer;
+}
+
 /** Takes up what another device did, or what ended while no page was open. */
 async function load() {
   changed = finishing;
   if (finishing) return;
-  state.settings = settingsOf(await nt.storage.get("settings"));
-  const keys = await nt.storage.keys();
-  const kept = async <T>(prefix: string, known: Map<string, T>, of: (v: Json | undefined) => T | undefined) => {
-    const read = await Promise.all(keys.filter((k) => k.startsWith(prefix)).map(async (k) => [k, known.get(k) ?? of(await nt.storage.get(k))] as const));
-    return new Map(read.filter((entry): entry is [string, T] => entry[1] !== undefined));
-  };
-  state.done = await kept("done:", state.done, doneOf);
-  state.sessions = await kept("watch:", state.sessions, sessionOf);
-  const timer = timerOf(await nt.storage.get("timer"));
-  state.timer = timer.mode === "watch" && state.sessions.has(`watch:${timer.id}`) ? fresh("watch", timer.task) : timer;
+  await read();
   if (state.timer.mode !== "watch" && running() && left(state.timer) === 0) return finish();
   await remind();
   await draw();
+}
+
+/** Sets this device's notification at the end as what is kept is now, where the timer doesn't run: in the
+ * background, and on the settings page as they change; on NextTodo from 1.2, which lists what waits. The settings
+ * and what was done are read only for a timer counting down, whose end tells of the break after a focus. */
+export async function remindAsKept() {
+  if (!nt.context.can.notify || !("list" in nt.notify)) return;
+  state.timer = timerOf(await nt.storage.get("timer"));
+  if (state.timer.mode !== "watch" && state.timer.endsAt !== null && state.timer.endsAt > Date.now()) {
+    state.settings = settingsOf(await nt.storage.get("settings"));
+    if (state.timer.mode === "focus") state.done = await kept(await nt.storage.keys(), "done:", state.done, doneOf);
+  }
+  await remind();
 }
 
 /** Draws again at midnight: today's count starts over with no data changing. */
