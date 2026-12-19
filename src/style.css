@@ -31,8 +31,31 @@ main {
   justify-content: center;
 }
 
+#note,
 #today {
+  align-self: stretch;
+}
+
+#total {
   margin: 0;
+  text-align: center;
   font-size: 14px;
   color: var(--nt-text-variant);
+}
+
+#rounds .label {
+  margin: calc(var(--nt-space) * 1.5) var(--nt-space) 6px;
+  font-size: 13px;
+  color: var(--nt-text-variant);
+  overflow-wrap: anywhere;
+}
+
+/* A note in a row of today's, written in place: no box of its own. */
+.round-note {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
 }

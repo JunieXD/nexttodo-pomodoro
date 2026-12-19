@@ -1,6 +1,7 @@
 // The timer's page, and the dialog of a task's "focus on this", which starts a focus on it.
 import "./style.css";
-import { clock, doneToday, focusOn, going, type Mode, pause, reset, run, running, say, sessionsToday, showCounts, start, startOn, state, switchTo, watchedToday } from "./timer";
+import type { TaskId } from "@nexttodo/plugin";
+import { clock, focusOn, going, keepNote, type Mode, noteOn, noteRound, pause, reset, type Round, roundsToday, run, running, say, showCounts, start, startOn, state, switchTo } from "./timer";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const mode = $<HTMLElement & { value: string }>("#mode");
@@ -8,9 +9,79 @@ const clockLine = $("#clock");
 const startButton = $("#start");
 const resetButton = $("#reset");
 const taskArea = $("#task");
-const todayLine = $("#today");
+const noteBox = $<HTMLInputElement>("#note");
+const totalLine = $("#total");
+const roundsArea = $("#rounds");
 
 const tick = () => void (clockLine.textContent = clock());
+
+/** `HH:MM` of `time`, on this device. */
+function timeOf(time: number) {
+  const d = new Date(time);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** Keeps what `input` says as the note on the round `round` gives, on Enter or as it is left; written in from the note
+ * as kept, which the other box of the same round may have changed just before. */
+function keeps(input: HTMLInputElement, round: () => string) {
+  input.addEventListener("focus", () => {
+    const note = noteOn(round());
+    if (input.value !== note) input.value = note;
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) input.blur();
+  });
+  input.addEventListener("change", () => void keepNote(round(), input.value));
+}
+
+function roundRow(round: Round) {
+  const t = say();
+  const row = document.createElement("nt-row");
+  const note = document.createElement("input");
+  note.className = "round-note";
+  note.maxLength = 100;
+  note.placeholder = t.note;
+  note.value = noteOn(round.id);
+  keeps(note, () => round.id);
+  const when = document.createElement("span");
+  when.slot = "sub";
+  when.textContent = `${timeOf(round.at)} · ${round.watch ? t.watched(t.span(round.ms)) : t.span(round.ms)}`;
+  row.append(note, when);
+  // From where the press starts, past the note left drawing the card again under it.
+  row.addEventListener("mousedown", (e) => {
+    if (e.target === note) return;
+    e.preventDefault();
+    note.focus();
+  });
+  return row;
+}
+
+const spent = (rounds: Round[]) => rounds.reduce((sum, r) => sum + r.ms, 0);
+
+/** The task and language the task area was drawn for: drawn again only as they change, for a press on it to
+ * outlast a draw meanwhile. */
+let drawnTask = "";
+
+/** How long today's focus was in all, and each task's rounds, the latest first: left as it is while a note in it is
+ * being written. */
+function drawToday(titles: Map<TaskId, string>) {
+  if (roundsArea.contains(document.activeElement)) return;
+  const t = say();
+  const rounds = roundsToday();
+  totalLine.textContent = rounds.length ? t.focused(t.span(spent(rounds)), rounds.filter((r) => !r.watch).length) : t.none;
+  const byTask = new Map<TaskId | null, Round[]>();
+  for (const r of rounds) byTask.set(r.task, [...(byTask.get(r.task) ?? []), r]);
+  roundsArea.replaceChildren(
+    ...[...byTask].flatMap(([task, of]) => {
+      const label = document.createElement("p");
+      label.className = "label";
+      label.textContent = `${task === null ? t.noTask : (titles.get(task) ?? t.deleted)} · ${t.span(spent(of))}`;
+      const rows = document.createElement("div");
+      rows.append(...of.map(roundRow));
+      return [label, rows];
+    }),
+  );
+}
 
 async function draw() {
   const t = say();
@@ -24,23 +95,35 @@ async function draw() {
   resetButton.toggleAttribute("disabled", (watch || timer.mode === "focus") && !going());
 
   const { tasks } = await nt.data();
-  if (timer.task && tasks.some((task) => task.id === timer.task)) {
-    const row = document.createElement("nt-task");
-    row.setAttribute("task", timer.task);
-    const change = document.createElement("nt-button");
-    change.setAttribute("variant", "text");
-    change.textContent = t.change;
-    change.addEventListener("click", () => void pick());
-    taskArea.replaceChildren(row, change);
-  } else {
-    const row = document.createElement("nt-row");
-    row.setAttribute("clickable", "");
-    row.setAttribute("chevron", "");
-    row.textContent = t.pick;
-    row.addEventListener("click", () => void pick());
-    taskArea.replaceChildren(row);
+  const on = timer.task && tasks.some((task) => task.id === timer.task) ? timer.task : null;
+  if (`${on} ${nt.context.language}` !== drawnTask) {
+    drawnTask = `${on} ${nt.context.language}`;
+    if (on) {
+      const row = document.createElement("nt-task");
+      row.setAttribute("task", on);
+      const change = document.createElement("nt-button");
+      change.setAttribute("variant", "text");
+      change.textContent = t.change;
+      change.addEventListener("click", () => void pick());
+      taskArea.replaceChildren(row, change);
+    } else {
+      const row = document.createElement("nt-row");
+      row.setAttribute("clickable", "");
+      row.setAttribute("chevron", "");
+      row.textContent = t.pick;
+      row.addEventListener("click", () => void pick());
+      taskArea.replaceChildren(row);
+    }
   }
-  todayLine.textContent = watch ? `${t.counted(t.span(watchedToday()))} · ${t.countedSub(sessionsToday().length)}` : t.today(doneToday());
+  // Being written in, the box stays on its round, the focus that just ended say.
+  if (document.activeElement !== noteBox) {
+    const round = noteRound();
+    noteBox.hidden = round === null;
+    noteBox.dataset.round = round ?? "";
+    noteBox.value = round === null ? "" : noteOn(round);
+    noteBox.placeholder = watch || timer.mode === "focus" ? t.noteNow : t.noteDone;
+  }
+  drawToday(new Map(tasks.map((task) => [task.id, task.title])));
 }
 
 async function pick() {
@@ -51,6 +134,10 @@ async function pick() {
 startButton.addEventListener("click", () => void (running() ? pause() : start()));
 resetButton.addEventListener("click", () => void reset());
 mode.addEventListener("change", () => void switchTo(mode.value as Mode));
+keeps(noteBox, () => noteBox.dataset.round!);
+// What changed while a note was being written, drawn once it is left.
+noteBox.addEventListener("blur", () => void draw());
+roundsArea.addEventListener("focusout", () => void draw());
 
 const { task } = nt.context;
 void run(draw, tick).then(() => (nt.context.place === "menu" && task ? startOn(task) : showCounts()));
