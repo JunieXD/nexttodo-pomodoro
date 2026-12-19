@@ -6,6 +6,7 @@
   "api": "1.0",
   "categories": ["focus"],
   "icon": "icon.svg",
+  "screenshots": ["screenshot.png"],
   "screens": ["phone", "computer"],
   "permissions": ["read", "notify"],
   "pages": [{ "id": "timer", "title": { "zh": "番茄钟", "en": "Pomodoro" }, "icon": "icon.svg", "file": "index.html" }],
