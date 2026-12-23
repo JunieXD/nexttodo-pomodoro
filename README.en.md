@@ -9,7 +9,8 @@ Alternate focus and breaks with the Pomodoro Technique: each pomodoro finished a
 - Once installed, a Pomodoro page is added: in the left column on a computer, and before Settings in the bottom bar on a phone. Pick a task to focus on and tap Start, or choose "Focus on this" in a task's menu. By default you focus for 25 minutes, then rest for 5, with a 15-minute break every 4 pomodoros; skip a break to get back to focus.
 - While a focus or the stopwatch runs, note under the task what the round is for: it's kept on Enter or as you leave the box. In the break after a focus, the box edits the round just done.
 - Below is today's focus: how long in all and how many pomodoros, by task, a line for each round with when it ended, how long it ran and its note; tap a line to change its note.
-- While the timer runs, a line at the top of Next shows it, with pause and resume, and a stopwatch can be ended there; it takes no room otherwise.
+- While the timer runs, a line at the top of Next, and in the menu bar panel on a computer, shows it, with pause and resume, and a stopwatch can be ended there; it takes no room otherwise.
+- A card, Focused today: how many pomodoros and how long in all. Pick it as you add a Plugin card widget to a phone's home screen; on a computer it is under Plugin cards in the menu bar panel and desktop widgets; dashboard plugins can show it too.
 - You're notified when the time is up, even with the page closed, on devices that can notify.
 - The timer syncs to all your devices: start it on your phone and see it on your computer, and pause or resume it on either.
 - Stopwatch: for study of a length you can't tell in advance, such as an online course or a long read. It counts up, with pause and resume, and keeps running with the page closed; "Stop and keep" adds the time to today's total. Sessions under a minute aren't kept.

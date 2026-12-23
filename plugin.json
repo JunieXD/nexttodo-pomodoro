@@ -2,15 +2,18 @@
   "name": { "zh": "番茄钟", "en": "Pomodoro" },
   "description": { "zh": "按番茄工作法交替专注和休息，记录每个事项的番茄数，也可正计时", "en": "Alternate focus and breaks with the Pomodoro Technique, count each task's pomodoros, or time with a stopwatch" },
   "author": { "name": "NextTodo" },
-  "version": "1.3.0",
-  "api": "1.0",
+  "version": "1.4.0",
+  "api": "1.5",
   "categories": ["focus"],
   "icon": "icon.svg",
   "screenshots": ["screenshot.png"],
   "screens": ["phone", "computer"],
   "permissions": ["read", "notify"],
   "pages": [{ "id": "timer", "title": { "zh": "番茄钟", "en": "Pomodoro" }, "icon": "icon.svg", "file": "index.html" }],
-  "panels": [{ "id": "now", "at": "next", "file": "panel.html" }],
+  "panels": [
+    { "id": "now", "at": "next", "file": "panel.html" },
+    { "id": "tray", "at": "tray", "file": "panel.html" }
+  ],
   "menus": [{ "id": "focus", "on": "task", "title": { "zh": "开始专注", "en": "Focus on this" }, "file": "index.html" }],
   "settings": "settings.html",
   "background": "background.html"

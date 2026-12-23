@@ -66,6 +66,9 @@ const TEXT = {
     focused: (span: string, n: number) => (n ? `今天专注 ${span} · ${n} 个番茄` : `今天专注 ${span}`),
     none: "今天还没有专注",
     watched: (span: string) => `正计时 ${span}`,
+    cardToday: "今天专注",
+    cardCount: (n: number) => `${n} 个番茄`,
+    cardFocused: (span: string) => `专注 ${span}`,
     noTask: "没有选事项",
     deleted: "已删除的事项",
     noteNow: "记一句这一轮在做什么",
@@ -109,6 +112,9 @@ const TEXT = {
     focused: (span: string, n: number) => (n ? `${span} focused today · ${n === 1 ? "1 pomodoro" : `${n} pomodoros`}` : `${span} focused today`),
     none: "Nothing focused today yet",
     watched: (span: string) => `Stopwatch ${span}`,
+    cardToday: "Focused today",
+    cardCount: (n: number) => `🍅 ${n}`,
+    cardFocused: (span: string) => `${span} focused`,
     noTask: "No task",
     deleted: "Deleted task",
     noteNow: "A note on what this round is for",
@@ -320,7 +326,10 @@ async function replace(next: Timer) {
     state.sessions.set(key, record);
   }
   await save(next);
-  if (keep) await nt.ui.toast(say().sessionEnd(say().span(ms)));
+  if (keep) {
+    await putCard();
+    await nt.ui.toast(say().sessionEnd(say().span(ms)));
+  }
 }
 
 /** Whether the timer going may be given up: the user agrees, and it is still the one asked about, not one
@@ -394,13 +403,50 @@ async function finish() {
     const now = timerOf(await nt.storage.get("timer"));
     if (!ranOut(now)) return await takeUp(now);
     await save(next);
-    if (ended.mode === "focus") await showCounts();
+    if (ended.mode === "focus") {
+      await showCounts();
+      await putCard();
+    }
     if (Date.now() - ended.endsAt < 60_000) await nt.ui.toast(ended.mode === "focus" ? say().focusEnd : say().restEnd);
   } finally {
     finishing = false;
     if (changed) void load();
   }
 }
+
+/** What the card was last made of, for every device to see that there is nothing to write: the card itself may be in another
+ * device's language. `day` is the day it is of: a device behind, in another time zone, leaves it. */
+const MADE = "card";
+
+/** Puts up today's card, for the widgets, the computer's panel and other plugins' pages: how many pomodoros and how long in
+ * all, once there is any. It says the day it is of: with no app open, it stays as it was. */
+export async function putCard() {
+  const rounds = roundsToday();
+  const now = dayOf(Date.now());
+  const pomodoros = rounds.filter((r) => !r.watch).length;
+  const ms = rounds.reduce((sum, r) => sum + r.ms, 0);
+  const of = `${pomodoros} ${ms}`;
+  const made = await nt.storage.get(MADE);
+  if (isRecord(made) && typeof made.day === "string" && (made.day > now || (made.day === now && made.of === of))) return;
+  if (!made && !rounds.length) return;
+  const t = say();
+  const date = new Intl.DateTimeFormat(nt.context.language === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric" }).format(new Date());
+  const text = `${date} · ${rounds.length ? t.cardFocused(t.span(ms)) : t.none}`;
+  await nt.cards.set("today", { title: t.cardToday, text, ...(pomodoros > 0 && { value: t.cardCount(pomodoros) }) });
+  await nt.storage.set(MADE, { day: now, of });
+}
+
+/** In the background, once a minute: with what other devices did, and as the day turns. */
+export async function keepCard() {
+  await read();
+  await putCard();
+}
+
+/** Writing too fast: what is left waits for the next round. */
+export const later = (e: unknown) => {
+  const { name, code } = e as { name?: string; code?: string };
+  if (name !== "NtError" || code !== "too_fast") throw e;
+};
 
 const badge = (n: number): Badge => ({ text: `🍅 ${n}`, color: "neutral" });
 
