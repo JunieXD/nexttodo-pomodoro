@@ -35,6 +35,9 @@ type Done = { task: TaskId | null; at: number; ms: number | null };
 /** A stopwatch session: `task`, ended `at`, having run `ms` milliseconds. */
 type Session = { task: TaskId | null; at: number; ms: number };
 
+/** The time on the card: the words before it, itself, and those after. */
+type CardTime = [before: string, time: string, after: string];
+
 const TEXT = {
   zh: {
     focus: "专注",
@@ -66,9 +69,14 @@ const TEXT = {
     focused: (span: string, n: number) => (n ? `今天专注 ${span} · ${n} 个番茄` : `今天专注 ${span}`),
     none: "今天还没有专注",
     watched: (span: string) => `正计时 ${span}`,
-    cardToday: "今天专注",
-    cardCount: (n: number) => `${n} 个番茄`,
-    cardFocused: (span: string) => `专注 ${span}`,
+    card: "专注计时",
+    until: (time: string): CardTime => ["到 ", time, ""],
+    since: (time: string): CardTime => ["", time, " 起"],
+    left: (clock: string): CardTime => ["剩 ", clock, ""],
+    whole: (n: number): CardTime => ["", String(n), " 分钟"],
+    cardEnd: "结束",
+    cardToday: (span: string) => `今天 ${span}`,
+    cardCount: (n: number) => ` · ${n} 个番茄`,
     noTask: "没有选事项",
     deleted: "已删除的事项",
     noteNow: "记一句这一轮在做什么",
@@ -112,9 +120,14 @@ const TEXT = {
     focused: (span: string, n: number) => (n ? `${span} focused today · ${n === 1 ? "1 pomodoro" : `${n} pomodoros`}` : `${span} focused today`),
     none: "Nothing focused today yet",
     watched: (span: string) => `Stopwatch ${span}`,
-    cardToday: "Focused today",
-    cardCount: (n: number) => `🍅 ${n}`,
-    cardFocused: (span: string) => `${span} focused`,
+    card: "Focus timer",
+    until: (time: string): CardTime => ["Until ", time, ""],
+    since: (time: string): CardTime => ["Since ", time, ""],
+    left: (clock: string): CardTime => ["", clock, " left"],
+    whole: (n: number): CardTime => ["", String(n), " min"],
+    cardEnd: "End",
+    cardToday: (span: string) => `Today ${span}`,
+    cardCount: (n: number) => ` · ${n === 1 ? "1 pomodoro" : `${n} pomodoros`}`,
     noTask: "No task",
     deleted: "Deleted task",
     noteNow: "A note on what this round is for",
@@ -211,6 +224,12 @@ export function clock() {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+/** `HH:MM` of `time`, on this device. */
+export function timeOf(time: number) {
+  const d = new Date(time);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 /** How many focuses were done on the day `time` is in. */
 const doneOn = (time: number) => {
   const on = dayOf(time);
@@ -254,6 +273,11 @@ const restAfter = (n: number): FocusMode => (n % state.settings.every === 0 ? "l
 
 let draw: () => unknown = () => {};
 
+/** Says `text` where the timer is on show: in the background, no one is looking at it. */
+const toast = async (text: string) => {
+  if (nt.context.place !== "background") await nt.ui.toast(text);
+};
+
 /** What this frame last asked for, where NextTodo before 1.2 can't list what waits. */
 let reminded: string | undefined;
 
@@ -296,6 +320,7 @@ async function save(next: Timer) {
   await nt.storage.set("timer", next);
   await remind();
   await draw();
+  await putCard().catch(later);
 }
 
 /** Goes on with the timer paused; one not started yet starts under a new id, its session's own however many
@@ -326,10 +351,7 @@ async function replace(next: Timer) {
     state.sessions.set(key, record);
   }
   await save(next);
-  if (keep) {
-    await putCard();
-    await nt.ui.toast(say().sessionEnd(say().span(ms)));
-  }
+  if (keep) await toast(say().sessionEnd(say().span(ms)));
 }
 
 /** Whether the timer going may be given up: the user agrees, and it is still the one asked about, not one
@@ -403,43 +425,90 @@ async function finish() {
     const now = timerOf(await nt.storage.get("timer"));
     if (!ranOut(now)) return await takeUp(now);
     await save(next);
-    if (ended.mode === "focus") {
-      await showCounts();
-      await putCard();
-    }
-    if (Date.now() - ended.endsAt < 60_000) await nt.ui.toast(ended.mode === "focus" ? say().focusEnd : say().restEnd);
+    if (ended.mode === "focus") await showCounts();
+    if (Date.now() - ended.endsAt < 60_000) await toast(ended.mode === "focus" ? say().focusEnd : say().restEnd);
   } finally {
     finishing = false;
     if (changed) void load();
   }
 }
 
+/** Whether the countdown running has come to its end. */
+const over = () => state.timer.mode !== "watch" && running() && left(state.timer) === 0;
+
+const escaped = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+
+/** The time on the card, which stands still: when a countdown running ends, or since when the stopwatch runs; else how much
+ * is left, or has run. */
+function cardTime(): CardTime {
+  const t = say();
+  const { timer } = state;
+  if (timer.mode === "watch") return timer.from !== null ? t.since(timeOf(timer.from - timer.spent)) : ["", clock(), ""];
+  if (timer.endsAt !== null) return t.until(timeOf(timer.endsAt));
+  return timer.left !== null ? t.left(clock()) : t.whole(state.settings[timer.mode]);
+}
+
 /** What the card was last made of, for every device to see that there is nothing to write: the card itself may be in another
  * device's language. `day` is the day it is of: a device behind, in another time zone, leaves it. */
 const MADE = "card";
 
-/** Puts up today's card, for the widgets, the computer's panel and other plugins' pages: how many pomodoros and how long in
- * all, once there is any. It says the day it is of: with no app open, it stays as it was. */
+/** Puts up the card, for the widgets, the computer's panel and other plugins' pages, should it differ: the timer, with
+ * buttons for it, and today's focus. It says the day it is of: where nothing runs to bring it up to date, it stays as it
+ * was. */
 export async function putCard() {
+  const { timer } = state;
   const rounds = roundsToday();
   const now = dayOf(Date.now());
   const pomodoros = rounds.filter((r) => !r.watch).length;
   const ms = rounds.reduce((sum, r) => sum + r.ms, 0);
-  const of = `${pomodoros} ${ms}`;
+  const task = timer.task ? ((await nt.data()).tasks.find((t) => t.id === timer.task)?.title ?? null) : null;
+  // A break to skip, or a stopwatch to end: this one, not another started since.
+  const ends = timer.mode === "watch" ? going() : timer.mode !== "focus";
+  const time = timer.mode === "watch" ? [timer.from, timer.spent] : [timer.endsAt, timer.left, state.settings[timer.mode]];
+  const of = JSON.stringify([pomodoros, ms, timer.mode, time, task, ends && timer.id]);
   const made = await nt.storage.get(MADE);
   if (isRecord(made) && typeof made.day === "string" && (made.day > now || (made.day === now && made.of === of))) return;
-  if (!made && !rounds.length) return;
   const t = say();
+  const title = task && ([...task].length > 60 ? `${[...task].slice(0, 59).join("")}…` : task);
   const date = new Intl.DateTimeFormat(nt.context.language === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric" }).format(new Date());
-  const text = `${date} · ${rounds.length ? t.cardFocused(t.span(ms)) : t.none}`;
-  await nt.cards.set("today", { title: t.cardToday, text, ...(pomodoros > 0 && { value: t.cardCount(pomodoros) }) });
+  const [before, main, after] = cardTime();
+  const [go, label] = running() ? ["pause", t.pause] : ["start", going() ? t.resume : t.start];
+  await nt.cards.set("today", {
+    title: t.card,
+    value: `${before}${main}${after}`,
+    text: [date, t[timer.mode], title, rounds.length ? t.focused(t.span(ms), pomodoros) : t.none].filter(Boolean).join(" · "),
+    html:
+      `<div class="card"><div class="now"><div class="what"><b>${t[timer.mode]}</b>${title ? `<span>${escaped(title)}</span>` : ""}</div><div class="time${before && " after"}"><span>${main}</span><small>${(before || after).trim()}</small></div></div>` +
+      `<div class="do"><span class="main" data-action="${go}">${label}</span>${ends ? `<span data-action="reset ${timer.id}">${timer.mode === "watch" ? t.cardEnd : t.skip}</span>` : ""}</div>` +
+      `<small class="sum">${rounds.length ? `${t.cardToday(t.span(ms))}${pomodoros ? `<span>${t.cardCount(pomodoros)}</span>` : ""}` : t.none}</small></div>`,
+  });
   await nt.storage.set(MADE, { day: now, of });
 }
 
-/** In the background, once a minute: with what other devices did, and as the day turns. */
-export async function keepCard() {
+/** In the background: ends the time that ran out, sets this device's notification as the timer is on every device, and
+ * brings the card up to date with what other devices did, and as the day turns. */
+export async function keepUp() {
   await read();
+  if (over()) return finish();
+  await remind();
   await putCard();
+}
+
+/** How long until the background is to end the countdown running, in milliseconds: a little after its time, for a page that is
+ * open, which looks each second, to have done so. */
+export const endsIn = () => (state.timer.mode !== "watch" && running() ? left(state.timer) + 2000 : Infinity);
+
+/** Does as the button of the card tapped says, `action`, by the timer as it is now: one that ran out meanwhile, the card
+ * still showing it, ends first. */
+export async function tapped(action: string) {
+  const [what, id] = action.split(" ");
+  await read();
+  if (over()) return finish();
+  if (what === "start" && !running()) await start();
+  else if (what === "pause" && running()) await pause();
+  else if (what === "reset" && state.timer.id === id) await reset();
+  // Not as the card had it.
+  else await putCard();
 }
 
 /** Writing too fast: what is left waits for the next round. */
@@ -486,14 +555,14 @@ async function load() {
   changed = finishing;
   if (finishing) return;
   await read();
-  if (state.timer.mode !== "watch" && running() && left(state.timer) === 0) return finish();
+  if (over()) return finish();
   await remind();
   await draw();
 }
 
-/** Sets this device's notification at the end as what is kept is now, where the timer doesn't run: in the
- * background, and on the settings page as they change; on NextTodo from 1.2, which lists what waits. The settings
- * and what was done are read only for a timer counting down, whose end tells of the break after a focus. */
+/** Sets this device's notification at the end as what is kept is now, on the settings page as they change; on NextTodo from
+ * 1.2, which lists what waits. The settings and what was done are read only for a timer counting down, whose end tells of
+ * the break after a focus. */
 export async function remindAsKept() {
   if (!nt.context.can.notify || !("list" in nt.notify)) return;
   state.timer = timerOf(await nt.storage.get("timer"));

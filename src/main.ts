@@ -1,7 +1,7 @@
 // The timer's page, and the dialog of a task's "focus on this", which starts a focus on it.
 import "./style.css";
 import type { TaskId } from "@nexttodo/plugin";
-import { clock, focusOn, going, keepNote, type Mode, noteOn, noteRound, pause, reset, type Round, roundsToday, run, running, say, showCounts, start, startOn, state, switchTo } from "./timer";
+import { clock, focusOn, going, keepNote, type Mode, noteOn, noteRound, pause, reset, type Round, roundsToday, run, running, say, showCounts, start, startOn, state, switchTo, timeOf } from "./timer";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const mode = $<HTMLElement & { value: string }>("#mode");
@@ -14,12 +14,6 @@ const totalLine = $("#total");
 const roundsArea = $("#rounds");
 
 const tick = () => void (clockLine.textContent = clock());
-
-/** `HH:MM` of `time`, on this device. */
-function timeOf(time: number) {
-  const d = new Date(time);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
 
 /** Keeps what `input` says as the note on the round `round` gives, on Enter or as it is left; written in from the note
  * as kept, which the other box of the same round may have changed just before. */
