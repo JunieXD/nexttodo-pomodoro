@@ -16,6 +16,12 @@ h2 {
   margin-top: calc(var(--nt-space) * 1.5);
 }
 
+#shown {
+  margin: calc(var(--nt-space) / 2) var(--nt-space) 0;
+  font-size: 13px;
+  color: var(--nt-text-variant);
+}
+
 label {
   display: flex;
   align-items: center;

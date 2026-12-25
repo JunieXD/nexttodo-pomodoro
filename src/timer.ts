@@ -8,8 +8,9 @@ const FOCUS_MODES: FocusMode[] = ["focus", "short", "long"];
 
 /** Minutes of each mode, and after how many focuses in a day the break is a long one. */
 export type Lengths = Record<FocusMode, number> & { every: number };
-/** The user's, from the settings page: the lengths, and whether NextTodo's window comes to the front as one ends. */
-export type Settings = Lengths & { window: boolean };
+/** The user's, from the settings page: the lengths, whether the next starts as one ends (`auto`), and whether NextTodo's
+ * window comes to the front then. */
+export type Settings = Lengths & { auto: boolean; window: boolean };
 export const LIMITS: Record<keyof Lengths, { min: number; max: number; default: number }> = {
   focus: { min: 1, max: 180, default: 25 },
   short: { min: 1, max: 60, default: 5 },
@@ -63,6 +64,9 @@ const TEXT = {
     lengths: "时长",
     every: "长休息间隔",
     everySub: "每完成几个番茄长休息一次",
+    auto: "自动开始下一段",
+    autoSub: "专注和休息自动接上，长休息后停下",
+    shown: "计时时显示在“接下来”顶部，未计时时不占位置",
     ends: "到点时",
     window: "打开窗口",
     windowSub: "专注和休息结束时，把 NextTodo 的窗口放到最前面",
@@ -114,6 +118,9 @@ const TEXT = {
     lengths: "Lengths",
     every: "Long break every",
     everySub: "How many pomodoros before a long break",
+    auto: "Start the next by itself",
+    autoSub: "Focuses and breaks follow each other, till a long break ends",
+    shown: "While it runs, the timer shows at the top of Next, and takes no room there otherwise",
     ends: "When time's up",
     window: "Open the window",
     windowSub: "Bring NextTodo's window to the front as a focus or a break ends",
@@ -144,10 +151,9 @@ const TEXT = {
 };
 export const say = () => TEXT[nt.context.language];
 
-export function fresh(mode: Mode, task: TaskId | null): Timer {
-  const id = crypto.randomUUID().slice(0, 8);
-  return mode === "watch" ? { id, mode, task, from: null, spent: 0 } : { id, mode, task, left: null, endsAt: null, ms: null };
-}
+const freshId = () => crypto.randomUUID().slice(0, 8);
+const freshCountdown = (mode: FocusMode, task: TaskId | null): Countdown => ({ id: freshId(), mode, task, left: null, endsAt: null, ms: null });
+export const fresh = (mode: Mode, task: TaskId | null): Timer => (mode === "watch" ? { id: freshId(), mode, task, from: null, spent: 0 } : freshCountdown(mode, task));
 
 const isRecord = (v: Json | undefined): v is { [key: string]: Json } => typeof v === "object" && v !== null && !Array.isArray(v);
 const taskOf = (v: Json | undefined): TaskId | null => (typeof v === "string" ? (v as TaskId) : null);
@@ -164,7 +170,7 @@ export function settingsOf(value: Json | undefined): Settings {
     const v = given[key];
     return typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : none;
   };
-  return { focus: one("focus"), short: one("short"), long: one("long"), every: one("every"), window: given.window === true };
+  return { focus: one("focus"), short: one("short"), long: one("long"), every: one("every"), auto: given.auto === true, window: given.window === true };
 }
 
 function timerOf(value: Json | undefined): Timer {
@@ -387,6 +393,20 @@ export async function startOn(task: TaskId) {
   await start();
 }
 
+/** How long after its end a time is still seen ending as it ends: the background looks once a minute. */
+const AT_ONCE = 60_000;
+
+/** `next`, after `ended`, going already where the user has it start by itself: a break from where the focus ended, with rest
+ * taken since, a focus only as a short break ends. Not after a long one: a timer left alone would go on for good. Its id counts on
+ * from the one before, `1a2b3c4d.1`: devices going on apart, one offline, go on with the same, kept as done once. */
+function straightOn(ended: Countdown & { endsAt: number }, next: Countdown): Countdown {
+  const { auto } = state.settings;
+  if (!auto || (next.mode === "focus" && !(ended.mode === "short" && Date.now() - ended.endsAt < AT_ONCE))) return next;
+  const ms = length(next.mode);
+  const [first, n = "0"] = ended.id.split(".");
+  return { ...next, id: `${first}.${Number(n) + 1}`, endsAt: ended.endsAt + ms, ms };
+}
+
 let finishing = false;
 /** Whether the data changed while a time was ending here, to be read again after. */
 let changed = false;
@@ -411,7 +431,7 @@ async function finish() {
   try {
     const ended = timerOf(await nt.storage.get("timer"));
     if (!ranOut(ended)) return await takeUp(ended);
-    let next = fresh("focus", ended.task);
+    let next = freshCountdown("focus", ended.task);
     if (ended.mode === "focus") {
       const key = `done:${ended.id}`;
       const record: Done = { task: ended.task, at: ended.endsAt, ms: ended.ms ?? length("focus") };
@@ -419,14 +439,14 @@ async function finish() {
       state.done.set(key, record);
       const rest = restAfter(doneOn(record.at));
       // Seen ending only after its break would be over too, no page having been open: on to the next focus.
-      if (Date.now() - record.at < length(rest)) next = fresh(rest, ended.task);
+      if (Date.now() - record.at < length(rest)) next = freshCountdown(rest, ended.task);
     }
     // Moved on meanwhile by another page here, its break started say, which this would undo.
     const now = timerOf(await nt.storage.get("timer"));
     if (!ranOut(now)) return await takeUp(now);
-    await save(next);
+    await save(straightOn(ended, next));
     if (ended.mode === "focus") await showCounts();
-    if (Date.now() - ended.endsAt < 60_000) await toast(ended.mode === "focus" ? say().focusEnd : say().restEnd);
+    if (Date.now() - ended.endsAt < AT_ONCE) await toast(ended.mode === "focus" ? say().focusEnd : say().restEnd);
   } finally {
     finishing = false;
     if (changed) void load();

@@ -6,7 +6,7 @@ Alternate focus and breaks with the Pomodoro Technique: each pomodoro finished a
 
 ## How to use
 
-- Once installed, a Pomodoro page is added: in the left column on a computer, and under More in the bottom bar and in the sidebar on a phone. Pick a task to focus on and tap Start, or choose "Focus on this" in a task's menu. By default you focus for 25 minutes, then rest for 5, with a 15-minute break every 4 pomodoros; skip a break to get back to focus.
+- Once installed, a Pomodoro page is added: in the left column on a computer, and under More in the bottom bar and in the sidebar on a phone. Pick a task to focus on and tap Start, or choose "Focus on this" in a task's menu. By default you focus for 25 minutes, then rest for 5, with a 15-minute break every 4 pomodoros; skip a break to get back to focus. Each part waits for you to tap Start; to have them follow each other, turn on "Start the next by itself" in the settings.
 - While a focus or the stopwatch runs, note under the task what the round is for: it's kept on Enter or as you leave the box. In the break after a focus, the box edits the round just done.
 - Below is today's focus: how long in all and how many pomodoros, by task, a line for each round with when it ended, how long it ran and its note; tap a line to change its note.
 - While the timer runs, a line at the top of Next, and in the menu bar panel on a computer, shows it, with pause and resume, and a stopwatch can be ended there; it takes no room otherwise.
@@ -21,6 +21,7 @@ Tap Settings beside the page's title, or open Pomodoro in NextTodo's Settings â†
 
 - Lengths: how many minutes a focus, a short break and a long break last.
 - Long break every: how many pomodoros before a long break.
+- Start the next by itself: a break follows a focus and a focus a short break, till a long break ends and waits for you to start again; off by default. On a phone with the app in the background you're notified on time as ever, and the next part starts once you open the app; opened late, with the break long over, it waits at the next focus.
 - When time's up â†’ Open the window: NextTodo's window comes to the front as a focus or a break ends. On Mac and Windows computers only; off by default.
 
 ## Permissions

@@ -1,5 +1,5 @@
-// The lengths of a focus and its breaks, how often the break is a long one, and whether the window comes to the front
-// as one ends.
+// The lengths of a focus and its breaks, how often the break is a long one, whether the next starts as one ends, and whether
+// the window comes to the front then.
 import "./settings.css";
 import { type FocusMode, LIMITS, type Lengths, remindAsKept, say, settingsOf } from "./timer";
 
@@ -7,13 +7,28 @@ let settings = settingsOf(undefined);
 const steppers = new Map<keyof Lengths, HTMLElement & { value: number }>();
 /** How much a step is: five minutes for a focus or a long break. */
 const STEPS: Record<keyof Lengths, number> = { focus: 5, short: 1, long: 5, every: 1 };
-const toggle = document.createElement("nt-switch") as HTMLElement & { checked: boolean };
-toggle.slot = "end";
-toggle.addEventListener("change", async () => {
-  settings = { ...settings, window: toggle.checked };
-  await nt.storage.set("settings", settings);
-  await remindAsKept();
-});
+type Toggle = "auto" | "window";
+const toggle = (key: Toggle) => {
+  const t = document.createElement("nt-switch") as HTMLElement & { checked: boolean };
+  t.slot = "end";
+  t.addEventListener("change", async () => {
+    settings = { ...settings, [key]: t.checked };
+    await nt.storage.set("settings", settings);
+    await remindAsKept();
+  });
+  return t;
+};
+const toggles = { auto: toggle("auto"), window: toggle("window") };
+
+function toggleRow(key: Toggle, label: string, sub: string) {
+  const r = document.createElement("nt-row");
+  const s = document.createElement("span");
+  s.slot = "sub";
+  s.textContent = sub;
+  toggles[key].setAttribute("aria-label", label);
+  r.append(label, s, toggles[key]);
+  return r;
+}
 
 function row(key: keyof Lengths, label: string, unit: string, sub?: string) {
   const { min, max } = LIMITS[key];
@@ -47,24 +62,20 @@ function draw() {
   const modes: FocusMode[] = ["focus", "short", "long"];
   document.querySelector("#minutes")!.replaceChildren(...modes.map((m) => row(m, t[m], t.minutes)));
   document.querySelector("#every")!.replaceChildren(row("every", t.every, t.pomodoros, t.everySub));
+  document.querySelector("#auto")!.replaceChildren(toggleRow("auto", t.auto, t.autoSub));
+  document.querySelector("#shown")!.textContent = t.shown;
   // Only where the window can come to the front: on the apps for Mac and Windows.
   const [ends, group] = ["#ends", "#window"].map((id) => document.querySelector<HTMLElement>(id)!);
   ends.hidden = group.hidden = !nt.context.can.notifyWindow;
   ends.textContent = t.ends;
-  const r = document.createElement("nt-row");
-  const sub = document.createElement("span");
-  sub.slot = "sub";
-  sub.textContent = t.windowSub;
-  toggle.setAttribute("aria-label", t.window);
-  r.append(t.window, sub, toggle);
-  group.replaceChildren(r);
+  group.replaceChildren(toggleRow("window", t.window, t.windowSub));
 }
 
 /** The values as kept; one being typed keeps what is typed till it is left (<nt-stepper>). */
 async function load() {
   settings = settingsOf(await nt.storage.get("settings"));
   for (const [key, stepper] of steppers) stepper.value = settings[key];
-  toggle.checked = settings.window;
+  for (const key of ["auto", "window"] as const) toggles[key].checked = settings[key];
 }
 
 nt.on("data", () => void load());
