@@ -13,7 +13,18 @@ const noteBox = $<HTMLInputElement>("#note");
 const totalLine = $("#total");
 const roundsArea = $("#rounds");
 
-const tick = () => void (clockLine.textContent = clock());
+/** The clock smaller where the system's text is so large that it wouldn't fit. */
+function fit() {
+  clockLine.style.zoom = "";
+  clockLine.style.zoom = String(Math.min(1, taskArea.offsetWidth / clockLine.offsetWidth));
+}
+new ResizeObserver(fit).observe(taskArea);
+
+function tick() {
+  const { length } = clockLine.textContent!;
+  clockLine.textContent = clock();
+  if (clockLine.textContent.length !== length) fit();
+}
 
 /** Keeps what `input` says as the note on the round `round` gives, on Enter or as it is left; written in from the note
  * as kept, which the other box of the same round may have changed just before. */
