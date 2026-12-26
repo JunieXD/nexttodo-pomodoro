@@ -329,10 +329,13 @@ async function save(next: Timer) {
   await putCard().catch(later);
 }
 
+/** `task` while it is there: deleted, the page shows none picked, and what starts then is on none. */
+const there = async (task: TaskId | null) => (task && (await nt.data()).tasks.some((t) => t.id === task) ? task : null);
+
 /** Goes on with the timer paused; one not started yet starts under a new id, its session's own however many
  * devices start it offline. */
-export function start() {
-  const timer = going() ? state.timer : fresh(state.timer.mode, state.timer.task);
+export async function start() {
+  const timer = going() ? state.timer : fresh(state.timer.mode, await there(state.timer.task));
   if (timer.mode === "watch") return save({ ...timer, from: Date.now() });
   const ms = left(timer);
   // From its beginning, a countdown keeps its whole length, which a later change of the settings doesn't change.
@@ -431,7 +434,7 @@ async function finish() {
   try {
     const ended = timerOf(await nt.storage.get("timer"));
     if (!ranOut(ended)) return await takeUp(ended);
-    let next = freshCountdown("focus", ended.task);
+    let next = freshCountdown("focus", await there(ended.task));
     if (ended.mode === "focus") {
       const key = `done:${ended.id}`;
       const record: Done = { task: ended.task, at: ended.endsAt, ms: ended.ms ?? length("focus") };
