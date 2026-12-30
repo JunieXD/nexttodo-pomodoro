@@ -54,7 +54,7 @@ const TEXT = {
     pick: "选择要专注的事项",
     change: "更换事项",
     stop: "放弃正在进行的计时？",
-    stopWatch: "结束这次正计时并切换？满 1 分钟的计入今天",
+    stopWatch: "结束这次正计时并切换？满 1 分钟或写了话的计入今天",
     focusEnd: "专注结束",
     restBody: (n: number) => `请休息 ${n} 分钟`,
     restEnd: "休息结束",
@@ -72,6 +72,12 @@ const TEXT = {
     windowSub: "专注和休息结束时，把 NextTodo 的窗口放到最前面",
     focused: (span: string, n: number) => (n ? `今天专注 ${span} · ${n} 个番茄` : `今天专注 ${span}`),
     none: "今天还没有专注",
+    today: "今天",
+    yesterday: "昨天",
+    spent: (span: string, n: number) => (n ? `专注 ${span} · ${n} 个番茄` : `专注 ${span}`),
+    nothing: "还没有专注",
+    earlier: "更早的记录",
+    later: "更晚的记录",
     watched: (span: string) => `正计时 ${span}`,
     card: "专注计时",
     until: (time: string): CardTime => ["到 ", time, ""],
@@ -87,6 +93,7 @@ const TEXT = {
     noteDone: "记一句刚才这一轮做了什么",
     note: "记一句",
     sessionEnd: (n: string) => `本次计时 ${n}`,
+    tooShort: "不足 1 分钟，没有记下",
     span: (ms: number) => {
       const total = Math.max(0, Math.round(ms / 1000));
       const h = Math.floor(total / 3600);
@@ -108,7 +115,7 @@ const TEXT = {
     pick: "Pick a task to focus on",
     change: "Change task",
     stop: "Stop the running timer?",
-    stopWatch: "End this stopwatch and switch? A minute or more goes into today",
+    stopWatch: "End this stopwatch and switch? A minute or more, or any with a note, goes into today",
     focusEnd: "Focus done",
     restBody: (n: number) => (n === 1 ? "Take a 1-minute break" : `Take a ${n}-minute break`),
     restEnd: "Break over",
@@ -126,6 +133,12 @@ const TEXT = {
     windowSub: "Bring NextTodo's window to the front as a focus or a break ends",
     focused: (span: string, n: number) => (n ? `${span} focused today · ${n === 1 ? "1 pomodoro" : `${n} pomodoros`}` : `${span} focused today`),
     none: "Nothing focused today yet",
+    today: "Today",
+    yesterday: "Yesterday",
+    spent: (span: string, n: number) => (n ? `${span} focused · ${n === 1 ? "1 pomodoro" : `${n} pomodoros`}` : `${span} focused`),
+    nothing: "Nothing focused yet",
+    earlier: "Earlier records",
+    later: "Later records",
     watched: (span: string) => `Stopwatch ${span}`,
     card: "Focus timer",
     until: (time: string): CardTime => ["Until ", time, ""],
@@ -141,6 +154,7 @@ const TEXT = {
     noteDone: "A note on the round just done",
     note: "Add a note",
     sessionEnd: (n: string) => `Timed ${n}`,
+    tooShort: "Under a minute, not kept",
     span: (ms: number) => {
       const total = Math.max(0, Math.round(ms / 1000));
       const h = Math.floor(total / 3600);
@@ -191,7 +205,9 @@ export const state = {
   done: new Map<string, Done>(),
   /** The stopwatch sessions, by their key, kept the same way. */
   sessions: new Map<string, Session>(),
-  /** The notes on today's rounds and the one going, by their key, `note:` and the round's id. */
+  /** The day whose rounds are listed, `YYYY-MM-DD`, null for today, past midnight too. */
+  day: null as string | null,
+  /** The notes on the rounds of today and of that day, and on the one going, by their key, `note:` and the round's id. */
   notes: new Map<string, string>(),
 };
 
@@ -245,12 +261,46 @@ const doneOn = (time: number) => {
 /** A focus done or a stopwatch session (`watch`), under its timer's id. */
 export type Round = { id: string; task: TaskId | null; at: number; ms: number; watch: boolean };
 
-/** The rounds that ended today, the latest first. */
-export function roundsToday(): Round[] {
-  const on = dayOf(Date.now());
+/** The rounds that ended on `day`, the latest first. */
+function roundsOn(day: string): Round[] {
   const done = [...state.done].map(([key, d]): Round => ({ id: key.slice("done:".length), task: d.task, at: d.at, ms: d.ms ?? length("focus"), watch: false }));
   const watched = [...state.sessions].map(([key, s]): Round => ({ id: key.slice("watch:".length), ...s, watch: true }));
-  return [...done, ...watched].filter((r) => dayOf(r.at) === on).sort((a, b) => b.at - a.at);
+  return [...done, ...watched].filter((r) => dayOf(r.at) === day).sort((a, b) => b.at - a.at);
+}
+
+export const roundsToday = () => roundsOn(dayOf(Date.now()));
+
+/** The rounds of the day listed. */
+export const roundsListed = () => (state.day === null ? roundsToday() : roundsOn(state.day));
+
+/** The days to list on either side of the one listed: the nearest before it with rounds, and the nearest after it, today with
+ * none yet too. */
+export function daysBeside(): { earlier: string | undefined; later: string | undefined } {
+  const today = dayOf(Date.now());
+  const listed = state.day ?? today;
+  const days = [...new Set([...state.done.values(), ...state.sessions.values()].map((r) => dayOf(r.at)).concat(today))].sort();
+  return { earlier: days.filter((d) => d < listed).at(-1), later: days.find((d) => d > listed && d <= today) };
+}
+
+/** Lists the rounds of `day`, with their notes. */
+export async function listDay(day: string) {
+  state.day = day === dayOf(Date.now()) ? null : day;
+  state.notes = await notesShown(await nt.storage.keys());
+  await draw();
+}
+
+/** What the day listed is called: `昨天`, or `12月28日 周一`, with its year unless it is this one. */
+export function dayListed() {
+  const t = say();
+  if (state.day === null) return t.today;
+  const now = new Date();
+  if (state.day === dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime())) return t.yesterday;
+  const [y, m, d] = state.day.split("-").map(Number);
+  const on = new Date(y, m - 1, d);
+  const zh = nt.context.language === "zh";
+  const as = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(zh ? "zh-CN" : "en-US", options).format(on);
+  const date: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", ...(y !== now.getFullYear() && { year: "numeric" }) };
+  return zh ? `${as(date)} ${as({ weekday: "short" })}` : as({ ...date, weekday: "short" });
 }
 
 export const noteOn = (round: string) => state.notes.get(`note:${round}`) ?? "";
@@ -282,6 +332,12 @@ let draw: () => unknown = () => {};
 /** Says `text` where the timer is on show: in the background, no one is looking at it. */
 const toast = async (text: string) => {
   if (nt.context.place !== "background") await nt.ui.toast(text);
+};
+
+/** Writes `text` on `on`, unless it says so already: a button whose words are replaced as it is pressed, drawn again as the note
+ * box is left say, gets no click. */
+export const write = (on: Element, text: string) => {
+  if (on.textContent !== text) on.textContent = text;
 };
 
 /** What this frame last asked for, where NextTodo before 1.2 can't list what waits. */
@@ -346,21 +402,22 @@ export function pause() {
   return save(timer.mode === "watch" ? { ...timer, spent: elapsed(), from: null } : { ...timer, left: left(timer), endsAt: null });
 }
 
-/** Puts `next` in place of the timer, keeping the stopwatch's session first if it ran long enough to be one.
- * Kept, a session is over: one kept already, on another device or before this page was closed halfway, is
- * neither kept again nor shown going on (`load`). */
+/** Puts `next` in place of the timer, keeping the stopwatch's session first if it ran long enough to be one, or has a
+ * note, which would be lost with it. Kept, a session is over: one kept already, on another device or before this page was
+ * closed halfway, is neither kept again nor shown going on (`load`). */
 async function replace(next: Timer) {
   const timer = state.timer;
   const ms = elapsed();
   const key = `watch:${timer.id}`;
-  const keep = timer.mode === "watch" && ms >= 60_000 && !state.sessions.has(key);
+  const ended = timer.mode === "watch" && ms > 0 && !state.sessions.has(key);
+  const keep = ended && (ms >= 60_000 || noteOn(timer.id) !== "");
   if (keep) {
     const record: Session = { task: timer.task, at: Date.now(), ms };
     await nt.storage.set(key, record);
     state.sessions.set(key, record);
   }
   await save(next);
-  if (keep) await toast(say().sessionEnd(say().span(ms)));
+  if (ended) await toast(keep ? say().sessionEnd(say().span(ms)) : say().tooShort);
 }
 
 /** Whether the timer going may be given up: the user agrees, and it is still the one asked about, not one
@@ -568,9 +625,13 @@ async function read() {
   state.sessions = await kept(keys, "watch:", state.sessions, sessionOf);
   const timer = timerOf(await nt.storage.get("timer"));
   state.timer = timer.mode === "watch" && state.sessions.has(`watch:${timer.id}`) ? fresh("watch", timer.task) : timer;
-  // Notes change after their rounds end: read each time, those of the few rounds today has and the one going alone.
-  const today = new Set([state.timer.id, ...roundsToday().map((r) => r.id)].map((id) => `note:${id}`));
-  state.notes = await kept(keys.filter((k) => today.has(k)), "note:", new Map(), noteOf);
+  state.notes = await notesShown(keys);
+}
+
+/** Notes change after their rounds end: read each time, of `keys` those of the few rounds shown and the one going alone. */
+function notesShown(keys: string[]) {
+  const shown = new Set([state.timer.id, ...[...roundsToday(), ...roundsListed()].map((r) => r.id)].map((id) => `note:${id}`));
+  return kept(keys.filter((k) => shown.has(k)), "note:", new Map(), noteOf);
 }
 
 /** Takes up what another device did, or what ended while no page was open. */

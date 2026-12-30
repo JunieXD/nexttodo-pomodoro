@@ -1,7 +1,7 @@
 // At the top of 接下来: the timer while it is going, nothing otherwise.
 import "./panel.css";
 import type { TaskId } from "@nexttodo/plugin";
-import { clock, going, pause, reset, run, running, say, start, state } from "./timer";
+import { clock, going, pause, reset, run, running, say, start, state, write } from "./timer";
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!;
 const now = $("#now");
@@ -23,13 +23,13 @@ async function draw() {
   const { timer } = state;
   mode.textContent = t[timer.mode];
   tick();
-  toggle.textContent = running() ? t.pause : t.resume;
+  write(toggle, running() ? t.pause : t.resume);
   end.hidden = timer.mode !== "watch";
-  end.textContent = t.end;
+  write(end, t.end);
   const { tasks } = await nt.data();
   const on = tasks.find((t) => t.id === timer.task);
   opens = on?.id ?? null;
-  task.textContent = on?.title ?? "";
+  write(task, on?.title ?? "");
   task.toggleAttribute("data-opens", !!on);
 }
 

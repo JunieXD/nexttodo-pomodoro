@@ -10,8 +10,12 @@
       <div id="actions"><nt-button id="start"></nt-button><nt-button id="reset" variant="text"></nt-button></div>
       <div id="task"></div>
       <input id="note" maxlength="100" hidden />
-      <section id="today">
-        <p id="total"></p>
+      <section id="record">
+        <header>
+          <nt-button id="earlier" variant="text"><nt-icon name="chevron-left"></nt-icon><span class="unseen"></span></nt-button>
+          <div><b id="day"></b><span id="total"></span></div>
+          <nt-button id="later" variant="text"><nt-icon name="chevron-right"></nt-icon><span class="unseen"></span></nt-button>
+        </header>
         <div id="rounds"></div>
       </section>
     </main>

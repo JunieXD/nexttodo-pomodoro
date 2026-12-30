@@ -1,7 +1,7 @@
 // The timer's page, and the dialog of a task's "focus on this", which starts a focus on it.
 import "./style.css";
 import type { TaskId } from "@nexttodo/plugin";
-import { clock, focusOn, going, keepNote, type Mode, noteOn, noteRound, pause, reset, type Round, roundsToday, run, running, say, showCounts, start, startOn, state, switchTo, timeOf } from "./timer";
+import { clock, dayListed, daysBeside, focusOn, going, keepNote, listDay, type Mode, noteOn, noteRound, pause, reset, type Round, roundsListed, run, running, say, showCounts, start, startOn, state, switchTo, timeOf, write } from "./timer";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const mode = $<HTMLElement & { value: string }>("#mode");
@@ -10,7 +10,10 @@ const startButton = $("#start");
 const resetButton = $("#reset");
 const taskArea = $("#task");
 const noteBox = $<HTMLInputElement>("#note");
+const dayLine = $("#day");
 const totalLine = $("#total");
+const earlierButton = $("#earlier");
+const laterButton = $("#later");
 const roundsArea = $("#rounds");
 
 /** The clock smaller where the system's text is so large that it wouldn't fit. */
@@ -67,13 +70,22 @@ const spent = (rounds: Round[]) => rounds.reduce((sum, r) => sum + r.ms, 0);
  * outlast a draw meanwhile. */
 let drawnTask = "";
 
-/** How long today's focus was in all, and each task's rounds, the latest first: left as it is while a note in it is
- * being written. */
-function drawToday(titles: Map<TaskId, string>) {
+/** How long the focus of the day listed was in all, and each task's rounds, the latest first: left as it is while a note in
+ * it is being written. */
+function drawDay(titles: Map<TaskId, string>) {
   if (roundsArea.contains(document.activeElement)) return;
   const t = say();
-  const rounds = roundsToday();
-  totalLine.textContent = rounds.length ? t.focused(t.span(spent(rounds)), rounds.filter((r) => !r.watch).length) : t.none;
+  const rounds = roundsListed();
+  const { earlier, later } = daysBeside();
+  dayLine.textContent = dayListed();
+  totalLine.textContent = rounds.length ? t.spent(t.span(spent(rounds)), rounds.filter((r) => !r.watch).length) : t.nothing;
+  // Read out only: the button hands an aria-label on from NextTodo 1.9 alone.
+  write(earlierButton.querySelector(".unseen")!, t.earlier);
+  write(laterButton.querySelector(".unseen")!, t.later);
+  earlierButton.toggleAttribute("disabled", !earlier);
+  laterButton.toggleAttribute("disabled", !later);
+  // Nowhere to go as there is only today.
+  earlierButton.hidden = laterButton.hidden = !earlier && !later;
   const byTask = new Map<TaskId | null, Round[]>();
   for (const r of rounds) byTask.set(r.task, [...(byTask.get(r.task) ?? []), r]);
   roundsArea.replaceChildren(
@@ -92,11 +104,11 @@ async function draw() {
   const t = say();
   const { timer } = state;
   mode.value = timer.mode;
-  for (const option of mode.querySelectorAll("option")) option.textContent = t[option.value as Mode];
+  for (const option of mode.querySelectorAll("option")) write(option, t[option.value as Mode]);
   tick();
-  startButton.textContent = running() ? t.pause : going() ? t.resume : t.start;
+  write(startButton, running() ? t.pause : going() ? t.resume : t.start);
   const watch = timer.mode === "watch";
-  resetButton.textContent = watch ? t.end : timer.mode === "focus" ? t.reset : t.skip;
+  write(resetButton, watch ? t.end : timer.mode === "focus" ? t.reset : t.skip);
   resetButton.toggleAttribute("disabled", (watch || timer.mode === "focus") && !going());
 
   const { tasks } = await nt.data();
@@ -128,7 +140,7 @@ async function draw() {
     noteBox.value = round === null ? "" : noteOn(round);
     noteBox.placeholder = watch || timer.mode === "focus" ? t.noteNow : t.noteDone;
   }
-  drawToday(new Map(tasks.map((task) => [task.id, task.title])));
+  drawDay(new Map(tasks.map((task) => [task.id, task.title])));
 }
 
 async function pick() {
@@ -139,6 +151,8 @@ async function pick() {
 startButton.addEventListener("click", () => void (running() ? pause() : start()));
 resetButton.addEventListener("click", () => void reset());
 mode.addEventListener("change", () => void switchTo(mode.value as Mode));
+earlierButton.addEventListener("click", () => void listDay(daysBeside().earlier!));
+laterButton.addEventListener("click", () => void listDay(daysBeside().later!));
 keeps(noteBox, () => noteBox.dataset.round!);
 // What changed while a note was being written, drawn once it is left.
 noteBox.addEventListener("blur", () => void draw());

@@ -32,15 +32,37 @@ main {
 }
 
 #note,
-#today {
+#record {
   align-self: stretch;
 }
 
-#total {
-  margin: 0;
+#record header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#record header div {
+  flex: 1;
   text-align: center;
   font-size: 14px;
+}
+
+#day {
+  display: block;
+  font-weight: 600;
+}
+
+#total {
   color: var(--nt-text-variant);
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 #rounds .label {
@@ -50,7 +72,7 @@ main {
   overflow-wrap: anywhere;
 }
 
-/* A note in a row of today's, written in place: no box of its own. */
+/* A note in a round's row, written in place: no box of its own. */
 .round-note {
   width: 100%;
   min-height: 0;
